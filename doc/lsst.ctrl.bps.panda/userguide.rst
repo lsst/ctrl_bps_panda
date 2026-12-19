@@ -28,8 +28,6 @@ Inform `ctrl_bps`_ about its location using one of the methods described in its
 
 .. __: https://pipelines.lsst.io/v/weekly/modules/lsst.ctrl.bps/index.html
 
- .. _htc-plugin-defining-submission:
-
 .. _panda-plugin-defining-submission:
 
 Defining a submission
