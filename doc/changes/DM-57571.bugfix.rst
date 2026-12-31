@@ -1,0 +1,4 @@
+* The final task waits for all jobs that have no successors, not only for tasks whose first job has none.
+* Values of the environment can contain spaces, quotes and other characters that are special for the shell.
+  Quotes around such values are now part of the value, and a ``~`` is no longer expanded.
+* A PanDA task gets the largest memory and wall time request of its jobs.

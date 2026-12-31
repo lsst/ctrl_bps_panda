@@ -1,0 +1,1 @@
+Updated the lists of supported settings and commands in the guide.
