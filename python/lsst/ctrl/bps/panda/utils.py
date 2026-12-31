@@ -39,6 +39,7 @@ __all__ = [
 ]
 
 import binascii
+import dataclasses
 import json
 import logging
 import os
@@ -862,6 +863,14 @@ def add_idds_work(config, generic_workflow, idds_workflow):
             num_chunks,
             max_jobs_per_task_this_label,
         )
+
+        # All jobs of a PanDA task get the same limits.  The requests of
+        # cluster jobs depend on the quanta in them, so use the largest.
+        limits = {}
+        for name in ("request_memory", "request_walltime"):
+            values = {getattr(gwjob, name) for gwjob in jobs_by_label}
+            limits[name] = None if None in values else max(values)
+
         for gwjob in jobs_by_label:
             order_id += 1
             pseudo_filename = _make_pseudo_filename(config, gwjob)
@@ -887,7 +896,7 @@ def add_idds_work(config, generic_workflow, idds_workflow):
                 work, files = _make_doma_work(
                     config,
                     generic_workflow,
-                    gwjob,
+                    dataclasses.replace(gwjob, **limits),
                     task_count,
                     task_chunk,
                     enable_event_service=work_enable_event_service,

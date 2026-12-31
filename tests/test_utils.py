@@ -179,6 +179,7 @@ class TestAddIddsWork(unittest.TestCase):
         self._add_job("calibrate_1", "calibrate", ["isr_1"])
         _, sinks, _ = add_idds_work(self.config, self.workflow, IDDS_client_workflow(name="run"))
         self.assertEqual([work.task_name for work in sinks], ["run_01_isr_01", "run_02_calibrate_01"])
+
     def testEnvironment(self):
         """The shell on the edge node gets the values unchanged."""
         environment = {"ONE": "a 'b' \"c\" \\ ;#d", "TWO": "<ENV:TEST_BASE>/e f"}
@@ -196,6 +197,15 @@ class TestAddIddsWork(unittest.TestCase):
             check=True,
         )
         self.assertEqual(result.stdout, environment["ONE"] + "|/base/e f|")
+
+    def testLargestRequests(self):
+        """A task has the limits of the job that needs most."""
+        for i, (memory, walltime) in enumerate(((2048, 200), (4096, 100), (2048, 400))):
+            self._add_job(f"job_{i}", "label", request_memory=memory, request_walltime=walltime)
+        client_workflow = IDDS_client_workflow(name="run")
+        add_idds_work(self.config, self.workflow, client_workflow)
+        (work,) = client_workflow.template.works.values()
+        self.assertEqual((work.task_rss, work.maxWalltime), (4096, 400))
 
 
 if __name__ == "__main__":
