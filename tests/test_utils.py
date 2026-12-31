@@ -28,14 +28,19 @@
 """Unit tests for ctrl_bps_panda utilities."""
 
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from lsst.ctrl.bps import BpsConfig, GenericWorkflowExec, GenericWorkflowJob
+from idds.workflowv2.workflow import Workflow as IDDS_client_workflow
+
+from lsst.ctrl.bps import BpsConfig, GenericWorkflow, GenericWorkflowExec, GenericWorkflowJob
+from lsst.ctrl.bps.panda.edgenode.cmd_line_decoder import replace_environment_vars
 from lsst.ctrl.bps.panda.utils import (
     _make_pseudo_filename,
     _resolve_distribution_endpoint,
+    add_idds_work,
     copy_files_for_distribution,
 )
 from lsst.resources import ResourcePath
@@ -144,6 +149,63 @@ class TestPandaUtils(unittest.TestCase):
                     ResourcePath(dest_tmpdir, forceDirectory=True),
                     max_copy_workers=2,
                 )
+
+
+class TestAddIddsWork(unittest.TestCase):
+    """Test the conversion of jobs to PanDA tasks."""
+
+    def setUp(self):
+        self.config = BpsConfig(
+            {
+                "computeSite": "site1",
+                "submitPath": "/submit",
+                "fileDistributionEndPoint": "/scratch",
+                "runnerCommand": "_cmd_line_",
+            }
+        )
+        self.workflow = GenericWorkflow("run")
+
+    def _add_job(self, name, label, parents=None, **kwargs):
+        job = GenericWorkflowJob(
+            name, label=label, executable=GenericWorkflowExec("exec", "/bin/exec"), arguments=name, **kwargs
+        )
+        self.workflow.add_job(job, parent_names=parents)
+
+    def testSinkWork(self):
+        """The final task waits for tasks in which only some jobs are last."""
+        self._add_job("isr_1", "isr")
+        self._add_job("isr_2", "isr")
+        self._add_job("isr_3", "isr")
+        self._add_job("calibrate_1", "calibrate", ["isr_1"])
+        _, sinks, _ = add_idds_work(self.config, self.workflow, IDDS_client_workflow(name="run"))
+        self.assertEqual([work.task_name for work in sinks], ["run_01_isr_01", "run_02_calibrate_01"])
+
+    def testEnvironment(self):
+        """The shell on the edge node gets the values unchanged."""
+        environment = {"ONE": "a 'b' \"c\" \\ ;#d", "TWO": "<ENV:TEST_BASE>/e f"}
+        self._add_job("job", "label", environment=environment)
+        client_workflow = IDDS_client_workflow(name="run")
+        add_idds_work(self.config, self.workflow, client_workflow)
+        (work,) = client_workflow.template.works.values()
+        command = bytes.fromhex(work.executable.split()[0]).decode()
+        with patch.dict(os.environ, {"TEST_BASE": "/base"}):
+            command = replace_environment_vars(command)
+        result = subprocess.run(
+            ["/bin/sh", "-c", command.replace("/bin/exec job", 'printf \'%s|\' "$ONE" "$TWO"')],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout, environment["ONE"] + "|/base/e f|")
+
+    def testLargestRequests(self):
+        """A task has the limits of the job that needs most."""
+        for i, (memory, walltime) in enumerate(((2048, 200), (4096, 100), (2048, 400))):
+            self._add_job(f"job_{i}", "label", request_memory=memory, request_walltime=walltime)
+        client_workflow = IDDS_client_workflow(name="run")
+        add_idds_work(self.config, self.workflow, client_workflow)
+        (work,) = client_workflow.template.works.values()
+        self.assertEqual((work.task_rss, work.maxWalltime), (4096, 400))
 
 
 if __name__ == "__main__":

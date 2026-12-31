@@ -41,15 +41,8 @@ special features. See `BPS configuration file`__ for details.
 .. Describe any plugin specific aspects of defining a submission below if
    any.
 
-The memory autoscaling is *not* supported supported by the ``ctrl_bps_panda``, i.e.,
-configuration settings like:
-
-* ``requestMemoryMax``,
-* ``executeMachinesPattern``,
-* ``memoryMultiplier``,
-* ``memoryLimit``,
-
-will have not effect on workflows submitted with this plugin.
+The plugin passes the settings for automatic memory scaling (``requestMemory``, ``memoryMultiplier`` and ``requestMemoryMax``) to PanDA, which increases the memory when a job is retried.
+The settings ``memoryLimit`` and ``executeMachinesPattern`` have no effect.
 
 .. _panda-plugin-authenticating:
 
@@ -122,7 +115,8 @@ To execute the script in UKDF, set ``computeSite`` to ``LANCS``.
 Checking status
 ---------------
 
-`bps report`_ is *not* supported, use the WMS commands/tools directly.
+Use `bps report`_ with ``--id`` and the id that ``bps submit`` printed.
+A summary of all runs (``bps report`` without ``--id``) is *not* supported.
 
 .. Describe any plugin specific aspects of a checking submission status below
    if any.
@@ -132,7 +126,7 @@ Checking status
 Canceling submitted jobs
 ------------------------
 
-`bps cancel`_ is *not* supported, use the WMS commands/tools directly.
+Use `bps cancel`_ with the id that ``bps submit`` printed.
 
 .. Describe any plugin specific aspects of a canceling submitted jobs below
    if any.
@@ -142,7 +136,7 @@ Canceling submitted jobs
 Restarting a failed run
 -----------------------
 
-`bps restart`_ is *not* supported, use the WMS commands/tools directly.
+Use `bps restart`_ with the id that ``bps submit`` printed.
 
 .. Describe any plugin specific aspects of restarting a failed jobs below
    if any.

@@ -39,6 +39,7 @@ __all__ = [
 ]
 
 import binascii
+import dataclasses
 import json
 import logging
 import os
@@ -452,7 +453,9 @@ def _make_doma_work(
             except (KeyError, TypeError) as exc:
                 _LOG.error("Could not replace command variables: replacement for %s not provided", str(exc))
                 raise
-            job_env += f"export {key}={sub_value}; "
+            # Double quotes, because the shell has to replace variables.
+            sub_value = sub_value.replace("\\", r"\\").replace('"', r"\"")
+            job_env += f'export {key}="{sub_value}"; '
 
     cmd_line, _ = cmd_line_embedder.substitute_command_line(
         job_env + job_executable + " " + gwjob.arguments,
@@ -743,7 +746,8 @@ def add_idds_work(config, generic_workflow, idds_workflow):
     files_to_pre_stage : `dict` [`str`, `str`]
         Files that need to be copied to the staging area before submission.
     dag_sink_work : `list` [`idds.doma.workflowv2.domapandawork.DomaPanDAWork`]
-        The work nodes in the client workflow which have no successors.
+        The work nodes in the client workflow with jobs that have no
+        successors.
     task_count : `int`
         Number of tasks in iDDS workflow used for unique task names.
 
@@ -859,6 +863,14 @@ def add_idds_work(config, generic_workflow, idds_workflow):
             num_chunks,
             max_jobs_per_task_this_label,
         )
+
+        # All jobs of a PanDA task get the same limits.  The requests of
+        # cluster jobs depend on the quanta in them, so use the largest.
+        limits = {}
+        for name in ("request_memory", "request_walltime"):
+            values = {getattr(gwjob, name) for gwjob in jobs_by_label}
+            limits[name] = None if None in values else max(values)
+
         for gwjob in jobs_by_label:
             order_id += 1
             pseudo_filename = _make_pseudo_filename(config, gwjob)
@@ -884,7 +896,7 @@ def add_idds_work(config, generic_workflow, idds_workflow):
                 work, files = _make_doma_work(
                     config,
                     generic_workflow,
-                    gwjob,
+                    dataclasses.replace(gwjob, **limits),
                     task_count,
                     task_chunk,
                     enable_event_service=work_enable_event_service,
@@ -900,7 +912,12 @@ def add_idds_work(config, generic_workflow, idds_workflow):
                 name_works[work.task_name] = work
                 files_to_pre_stage.update(files)
                 idds_workflow.add_work(work)
-                if generic_workflow.out_degree(gwjob.name) == 0:
+
+            # The final task has to wait for every job without successors, and
+            # jobs in the same task can differ in that.  Compare identities,
+            # because different tasks can be equal for iDDS.
+            if generic_workflow.out_degree(gwjob.name) == 0:
+                if not dag_sink_work or dag_sink_work[-1] is not work:
                     dag_sink_work.append(work)
 
             if enable_qnode_map:
