@@ -743,7 +743,8 @@ def add_idds_work(config, generic_workflow, idds_workflow):
     files_to_pre_stage : `dict` [`str`, `str`]
         Files that need to be copied to the staging area before submission.
     dag_sink_work : `list` [`idds.doma.workflowv2.domapandawork.DomaPanDAWork`]
-        The work nodes in the client workflow which have no successors.
+        The work nodes in the client workflow with jobs that have no
+        successors.
     task_count : `int`
         Number of tasks in iDDS workflow used for unique task names.
 
@@ -900,7 +901,12 @@ def add_idds_work(config, generic_workflow, idds_workflow):
                 name_works[work.task_name] = work
                 files_to_pre_stage.update(files)
                 idds_workflow.add_work(work)
-                if generic_workflow.out_degree(gwjob.name) == 0:
+
+            # The final task has to wait for every job without successors, and
+            # jobs in the same task can differ in that.  Compare identities,
+            # because different tasks can be equal for iDDS.
+            if generic_workflow.out_degree(gwjob.name) == 0:
+                if not dag_sink_work or dag_sink_work[-1] is not work:
                     dag_sink_work.append(work)
 
             if enable_qnode_map:

@@ -32,10 +32,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from lsst.ctrl.bps import BpsConfig, GenericWorkflowExec, GenericWorkflowJob
+from idds.workflowv2.workflow import Workflow as IDDS_client_workflow
+
+from lsst.ctrl.bps import BpsConfig, GenericWorkflow, GenericWorkflowExec, GenericWorkflowJob
 from lsst.ctrl.bps.panda.utils import (
     _make_pseudo_filename,
     _resolve_distribution_endpoint,
+    add_idds_work,
     copy_files_for_distribution,
 )
 from lsst.resources import ResourcePath
@@ -144,6 +147,36 @@ class TestPandaUtils(unittest.TestCase):
                     ResourcePath(dest_tmpdir, forceDirectory=True),
                     max_copy_workers=2,
                 )
+
+
+class TestAddIddsWork(unittest.TestCase):
+    """Test the conversion of jobs to PanDA tasks."""
+
+    def setUp(self):
+        self.config = BpsConfig(
+            {
+                "computeSite": "site1",
+                "submitPath": "/submit",
+                "fileDistributionEndPoint": "/scratch",
+                "runnerCommand": "_cmd_line_",
+            }
+        )
+        self.workflow = GenericWorkflow("run")
+
+    def _add_job(self, name, label, parents=None, **kwargs):
+        job = GenericWorkflowJob(
+            name, label=label, executable=GenericWorkflowExec("exec", "/bin/exec"), arguments=name, **kwargs
+        )
+        self.workflow.add_job(job, parent_names=parents)
+
+    def testSinkWork(self):
+        """The final task waits for tasks in which only some jobs are last."""
+        self._add_job("isr_1", "isr")
+        self._add_job("isr_2", "isr")
+        self._add_job("isr_3", "isr")
+        self._add_job("calibrate_1", "calibrate", ["isr_1"])
+        _, sinks, _ = add_idds_work(self.config, self.workflow, IDDS_client_workflow(name="run"))
+        self.assertEqual([work.task_name for work in sinks], ["run_01_isr_01", "run_02_calibrate_01"])
 
 
 if __name__ == "__main__":
