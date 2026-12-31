@@ -452,7 +452,9 @@ def _make_doma_work(
             except (KeyError, TypeError) as exc:
                 _LOG.error("Could not replace command variables: replacement for %s not provided", str(exc))
                 raise
-            job_env += f"export {key}={sub_value}; "
+            # Double quotes, because the shell has to replace variables.
+            sub_value = sub_value.replace("\\", r"\\").replace('"', r"\"")
+            job_env += f'export {key}="{sub_value}"; '
 
     cmd_line, _ = cmd_line_embedder.substitute_command_line(
         job_env + job_executable + " " + gwjob.arguments,

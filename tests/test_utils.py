@@ -28,6 +28,7 @@
 """Unit tests for ctrl_bps_panda utilities."""
 
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -35,6 +36,7 @@ from unittest.mock import patch
 from idds.workflowv2.workflow import Workflow as IDDS_client_workflow
 
 from lsst.ctrl.bps import BpsConfig, GenericWorkflow, GenericWorkflowExec, GenericWorkflowJob
+from lsst.ctrl.bps.panda.edgenode.cmd_line_decoder import replace_environment_vars
 from lsst.ctrl.bps.panda.utils import (
     _make_pseudo_filename,
     _resolve_distribution_endpoint,
@@ -177,6 +179,23 @@ class TestAddIddsWork(unittest.TestCase):
         self._add_job("calibrate_1", "calibrate", ["isr_1"])
         _, sinks, _ = add_idds_work(self.config, self.workflow, IDDS_client_workflow(name="run"))
         self.assertEqual([work.task_name for work in sinks], ["run_01_isr_01", "run_02_calibrate_01"])
+    def testEnvironment(self):
+        """The shell on the edge node gets the values unchanged."""
+        environment = {"ONE": "a 'b' \"c\" \\ ;#d", "TWO": "<ENV:TEST_BASE>/e f"}
+        self._add_job("job", "label", environment=environment)
+        client_workflow = IDDS_client_workflow(name="run")
+        add_idds_work(self.config, self.workflow, client_workflow)
+        (work,) = client_workflow.template.works.values()
+        command = bytes.fromhex(work.executable.split()[0]).decode()
+        with patch.dict(os.environ, {"TEST_BASE": "/base"}):
+            command = replace_environment_vars(command)
+        result = subprocess.run(
+            ["/bin/sh", "-c", command.replace("/bin/exec job", 'printf \'%s|\' "$ONE" "$TWO"')],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout, environment["ONE"] + "|/base/e f|")
 
 
 if __name__ == "__main__":
